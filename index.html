@@ -1,0 +1,702 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="color-scheme" content="light dark" />
+<link rel="icon" href="data:," />
+<title>Rotatable 2.5D Character Example</title>
+<style>
+  :root{
+    --bg:#f2f0eb; --panel:#ffffff; --panel2:#e9e6df; --ink:#1d1f24; --muted:#5c6068;
+    --line:#cfccc2; --accent:#c8501e; --accent-ink:#fff; --chip:#26282e; --chip-ink:#f2f0eb;
+    --good:#1e7d4f; --xray:#0e7d8a;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark){
+    :root{
+      --bg:#141518; --panel:#1e2024; --panel2:#26282e; --ink:#eceae4; --muted:#a7abb3;
+      --line:#3a3d44; --accent:#e0682f; --chip:#eceae4; --chip-ink:#1d1f24; --xray:#2fb3c2;
+      color-scheme: dark;
+    }
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{background:var(--bg);color:var(--ink);font-family:system-ui,-apple-system,"Segoe UI",sans-serif;font-size:15px;line-height:1.45}
+  .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  button{min-height:36px;cursor:pointer;font:inherit}
+  /* ---------- top editor bar ---------- */
+  .topbar{position:sticky;top:0;z-index:20;display:flex;flex-wrap:wrap;gap:8px;align-items:center;
+    background:var(--chip);color:var(--chip-ink);padding:8px 10px}
+  .topbar .show-label{font-size:13px;opacity:.85}
+  .topbar select{min-height:36px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 8px;max-width:100%}
+  .seg{display:flex;gap:4px;flex-wrap:wrap}
+  .seg button{background:transparent;color:var(--chip-ink);border:1px solid rgba(255,255,255,.35);border-radius:6px;padding:4px 12px}
+  .seg button[aria-pressed="true"]{background:#3b6fd4;border-color:#3b6fd4;color:#fff}
+  @media (prefers-color-scheme: dark){ .seg button{border-color:rgba(0,0,0,.4)} }
+  .dircounter{margin-left:auto;display:flex;align-items:center;gap:6px}
+  .dircounter button{width:40px;background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;font-size:17px}
+  .dirread{background:#000;color:#fff;border-radius:6px;padding:6px 12px;font-size:14px;min-width:118px;text-align:center}
+  .dirread b{font-size:16px}
+  /* ---------- layout ---------- */
+  .layout{display:grid;grid-template-columns:230px 1fr;gap:0;align-items:stretch}
+  @media (max-width:760px){ .layout{grid-template-columns:1fr} }
+  .layers{background:var(--panel);border-right:1px solid var(--line);padding:10px}
+  @media (max-width:760px){ .layers{border-right:none;border-bottom:1px solid var(--line)} }
+  .layers h2{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:2px 0 8px}
+  .tgl{display:flex;align-items:center;gap:9px;width:100%;text-align:left;background:none;border:none;color:var(--ink);
+    padding:7px 6px;border-radius:6px;min-height:38px}
+  .tgl:hover{background:var(--panel2)}
+  .tgl .box{width:18px;height:18px;flex:0 0 18px;border:2px solid var(--muted);border-radius:4px;position:relative}
+  .tgl[aria-pressed="true"] .box{background:var(--accent);border-color:var(--accent)}
+  .tgl[aria-pressed="true"] .box::after{content:"";position:absolute;left:4px;top:1px;width:5px;height:9px;
+    border:solid #fff;border-width:0 2.5px 2.5px 0;transform:rotate(42deg)}
+  .tgl .hint{margin-left:auto;font-size:11px;color:var(--muted)}
+  .tgl.xray{border:1.5px dashed var(--xray);margin-top:8px}
+  .tgl.xray[aria-pressed="true"]{background:color-mix(in srgb,var(--xray) 16%,transparent)}
+  .tgl.xray .box{border-color:var(--xray)}
+  .tgl.xray[aria-pressed="true"] .box{background:var(--xray);border-color:var(--xray)}
+  .xray-note{font-size:12px;color:var(--muted);margin:6px 2px 0;display:none}
+  .xray-note.on{display:block}
+  /* ---------- viewport ---------- */
+  .stage-wrap{position:relative;min-height:420px}
+  #stage{position:absolute;inset:0}
+  #stage canvas{display:block;width:100%;height:100%;touch-action:none}
+  .stage-hint{position:absolute;left:10px;bottom:10px;background:rgba(20,20,24,.78);color:#f2f0eb;
+    font-size:12.5px;padding:6px 10px;border-radius:6px;pointer-events:none}
+  .stage-dir{position:absolute;right:10px;top:10px;background:rgba(20,20,24,.78);color:#f2f0eb;
+    padding:7px 11px;border-radius:6px;font-size:13px;text-align:right;pointer-events:none}
+  .stage-dir b{font-size:19px}
+  .stage-dir .lbl{color:#ffb59d;font-weight:700}
+  @media (max-width:760px){ .stage-wrap{min-height:380px} }
+  /* ---------- transport / pose bar ---------- */
+  .controls{background:var(--panel);border-top:1px solid var(--line);padding:12px 14px;
+    display:flex;flex-wrap:wrap;gap:14px 22px;align-items:flex-start}
+  .ctl-group{min-width:200px;flex:1}
+  .ctl-group h3{font-size:12px;letter-spacing:.08em;text-transform:uppercase;color:var(--muted);margin:0 0 7px}
+  .btnrow{display:flex;gap:6px;flex-wrap:wrap}
+  .btnrow button{background:var(--panel2);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:5px 13px}
+  .btnrow button[aria-pressed="true"]{background:var(--accent);border-color:var(--accent);color:var(--accent-ink)}
+  input[type="range"]{width:100%;min-height:36px;accent-color:var(--accent)}
+  .yawval{font-size:13px;color:var(--muted)}
+  /* ---------- content sections ---------- */
+  .content{max-width:1060px;margin:0 auto;padding:20px 14px 40px}
+  .content h2{font-size:19px;margin:22px 0 6px}
+  .content h2:first-child{margin-top:2px}
+  .content p{max-width:72ch}
+  .how{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-top:10px}
+  @media (max-width:760px){ .how{grid-template-columns:1fr} }
+  .how div{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:12px 14px}
+  .how b{display:block;margin-bottom:4px}
+  .how span{color:var(--muted);font-size:14px}
+  code{background:var(--panel2);border:1px solid var(--line);border-radius:4px;padding:0 5px;font-size:.92em}
+  .cardgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:10px;margin-top:10px}
+  .cardfile{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:9px 10px}
+  .cardfile .fname{font-size:13px;font-weight:700}
+  .cardfile .fmeta{font-size:12px;color:var(--muted);margin-bottom:6px}
+  .cardfile .sheetbox{background:#888780 repeating-conic-gradient(#9a978e 0% 25%, #83817a 0% 50%) 0 0/16px 16px;
+    border-radius:5px;padding:6px;overflow:hidden}
+  .cardfile img{width:100%;height:auto;display:block;image-rendering:pixelated}
+  .cardfile .dl{display:inline-block;margin-top:8px;background:var(--panel2);color:var(--ink);
+    border:1px solid var(--line);border-radius:6px;padding:5px 12px;font-size:13px;text-decoration:none}
+  .cardfile .dl:hover{border-color:var(--accent);color:var(--accent)}
+  .kbd-note{font-size:13.5px;color:var(--muted)}
+  .zipbox{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px 16px;margin:14px 0 4px}
+  .zipbox .zip-title{font-weight:700;font-size:15.5px;margin:0 0 4px}
+  .zipbox p{margin:0 0 10px;color:var(--muted);font-size:14px;max-width:72ch}
+  .zipbox ul{margin:0 0 12px;padding-left:20px;font-size:13.5px}
+  .zipbox ul li{margin:2px 0}
+  .zip-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+  #zipBtn{background:var(--accent);border:1px solid var(--accent);color:var(--accent-ink);border-radius:6px;padding:9px 18px;font-weight:700;min-height:42px}
+  #zipBtn:disabled{opacity:.55;cursor:wait}
+  #zipStatus{font-size:13.5px;color:var(--muted)}
+  #zipStatus.err{color:#b3261e;font-weight:600}
+  @media (prefers-color-scheme: dark){ #zipStatus.err{color:#f28b82} }
+</style>
+</head>
+<body>
+
+<div class="topbar mono">
+  <span class="show-label">Show:</span>
+  <span id="showSummary">Cards + Shadows + Colors</span>
+  <div class="seg" role="group" aria-label="Playback mode">
+    <button id="modeSpin" aria-pressed="true">Spin</button>
+    <button id="modeStep" aria-pressed="false">Step</button>
+    <button id="modeHold" aria-pressed="false">Hold</button>
+  </div>
+  <div class="dircounter">
+    <button id="dirPrev" aria-label="Previous direction">‹</button>
+    <span class="dirread"><b id="dirNum">0</b> / 16 · <span id="dirDeg">0°</span></span>
+    <button id="dirNext" aria-label="Next direction">›</button>
+  </div>
+</div>
+
+<div class="layout">
+  <aside class="layers" aria-label="Layer toggles">
+    <h2>Layers</h2>
+    <div id="toggles"></div>
+    <p class="xray-note" id="xrayNote">X-ray on: cards are see-through, so the orange proxy mesh, bone lines and joint names show through them. Mesh &amp; Bones were switched on for you — turn either off again here if you want.</p>
+  </aside>
+
+  <div class="stage-wrap">
+    <div id="stage" aria-label="3D viewport: drag to orbit the character"></div>
+    <div class="stage-dir mono">DIR <b id="stageDirNum">0</b>/16<br><span class="lbl" id="stageDirLbl">FRONT</span></div>
+    <div class="stage-hint">Drag to orbit · scroll / pinch to zoom · drag the yaw slider to turn the character</div>
+  </div>
+</div>
+
+<div class="controls">
+  <div class="ctl-group">
+    <h3>Pose — skeletal animation, no redrawn frames</h3>
+    <div class="btnrow" id="poseRow">
+      <button data-pose="idle" aria-pressed="true">Idle</button>
+      <button data-pose="armsup" aria-pressed="false">Arms up</button>
+      <button data-pose="walk" aria-pressed="false">Walk</button>
+      <button data-pose="wave" aria-pressed="false">Wave</button>
+    </div>
+  </div>
+  <div class="ctl-group">
+    <h3>Character yaw — <span class="yawval mono" id="yawVal">0°</span></h3>
+    <input type="range" id="yawSlider" min="0" max="360" step="1" value="0" aria-label="Character yaw in degrees">
+  </div>
+  <div class="ctl-group">
+    <h3>Camera</h3>
+    <div class="btnrow">
+      <button id="camReset">Reset camera</button>
+      <button id="playPause" aria-pressed="true">❚❚ Pause motion</button>
+    </div>
+  </div>
+</div>
+
+<div class="content">
+  <h2>What you’re looking at</h2>
+  <p>This is the technique from the video, rebuilt in the browser with Three.js. The character is <strong>not</strong> one sprite and <strong>not</strong> a 3D model you can see — it’s three layers stacked:</p>
+  <div class="how">
+    <div><b>1 · Skeleton + orange proxy mesh</b><span>A normal biped rig (Head, Torso, Pelvis, Arm_L/R, Calf_L/R…). It carries the animation, and the hidden mesh is what casts the real shadow on the disc. Toggle <em>Mesh</em> and <em>Bones</em> to see it.</span></div>
+    <div><b>2 · One flat card per body part</b><span>Each bone carries a flat plane — a “card” — textured with that part’s pixel art. Pose the bone and the card follows: raise the arm bones and the arm cards go up, with real occlusion and parallax between parts.</span></div>
+    <div><b>3 · 16 directions per card</b><span>Every card’s art exists in 16 facings, 22.5° apart. Each frame the page measures camera yaw vs. character yaw, quantizes it to a step 0–15, and shows that frame on <em>every</em> card at once. Watch the counter up top pop as you orbit.</span></div>
+  </div>
+  <p class="kbd-note">Try this: hit <strong>X-ray</strong>, choose the <strong>Arms up</strong> pose, then drag slowly around the character. You’ll see the skeleton posing underneath while the see-through cards swap direction frames on top of it — exactly the debug view from the screenshots.</p>
+
+  <h2>Download the whole project</h2>
+  <div class="zipbox">
+    <p class="zip-title">Get every file as one .zip</p>
+    <p>One click packs the complete, runnable project — unzip it, keep the folder structure as-is, and open <code>index.html</code> in a browser. No build step, no server needed.</p>
+    <ul class="mono">
+      <li>index.html — the page itself (viewer, poses, X-ray, all of it)</li>
+      <li>assets/three.min.js — the Three.js library the page loads</li>
+      <li>assets/cards/ — all 16 card PNGs (head, torso, pelvis, arms, hands, legs, feet, sword) + README.txt</li>
+    </ul>
+    <div class="zip-actions">
+      <button id="zipBtn" type="button">Download all files (.zip)</button>
+      <span id="zipStatus" role="status" aria-live="polite">19 files · packed in your browser, straight from the files this page is using right now.</span>
+    </div>
+  </div>
+
+  <h2>Card art — editable files in the <code>assets/cards/</code> folder</h2>
+  <p>Every card is its own PNG in one folder: <code>assets/cards/</code> in this artifact’s source — the only copy, and the exact files the 3D view above loads. <strong>One file per body part</strong>, and inside each file the 16 directions are laid out left-to-right as one strip: frame 0 = front, 4 = side, 8 = back, 12 = other side. To edit one: use the <strong>Download</strong> link under its strip below to grab the PNG, repaint frames in place in any pixel-art editor, keep the canvas size identical, save it back over the file in <code>assets/cards/</code>, and reload this page — no code changes needed. Each strip below is the actual file the 3D view is using right now.</p>
+  <div class="cardgrid" id="cardGrid"></div>
+  <p class="kbd-note">Layout details for every file (frame sizes, direction order) are also written in <code>assets/cards/README.txt</code> (<a href="assets/cards/README.txt" download="README.txt">download it</a>). Art renders with nearest-neighbour filtering, so keep hard pixel edges and RGBA transparency when you edit.</p>
+</div>
+
+<script src="assets/three.min.js"></script>
+<script>
+(function(){
+"use strict";
+/* ============================== data ============================== */
+var CARD_DEFS = [
+  {id:'head',       file:'head.png',        fw:36, fh:36, w:0.50, h:0.50, top:'neck',     bot:'headEnd', color:0x92342a, label:'Head'},
+  {id:'torso',      file:'torso.png',       fw:40, fh:36, w:0.54, h:0.49, top:'neck',     bot:'pelvis',  color:0x22a85c, label:'Torso'},
+  {id:'pelvis',     file:'pelvis.png',      fw:36, fh:20, w:0.36, h:0.18, top:'torso',    bot:'pelvis',  color:0x7c2cbf, label:'Pelvis', cy:-0.02},
+  {id:'upperArmL',  file:'upper-arm-l.png', fw:16, fh:32, w:0.17, h:0.34, top:'shoulderL',bot:'elbowL',  color:0x58b03c, label:'Arm_L'},
+  {id:'forearmL',   file:'forearm-l.png',   fw:16, fh:32, w:0.17, h:0.34, top:'elbowL',   bot:'wristL',  color:0x6e5adc, label:'Forearm_L'},
+  {id:'handL',      file:'hand-l.png',      fw:16, fh:18, w:0.16, h:0.18, top:'wristL',   bot:'handEndL',color:0xf5af5a, label:'Hand_L'},
+  {id:'upperArmR',  file:'upper-arm-r.png', fw:16, fh:32, w:0.17, h:0.34, top:'shoulderR',bot:'elbowR',  color:0xc4a834, label:'Arm_R'},
+  {id:'forearmR',   file:'forearm-r.png',   fw:16, fh:32, w:0.17, h:0.34, top:'elbowR',   bot:'wristR',  color:0x48becd, label:'Forearm_R'},
+  {id:'handR',      file:'hand-r.png',      fw:16, fh:18, w:0.16, h:0.18, top:'wristR',   bot:'handEndR',color:0xf06eb4, label:'Hand_R'},
+  {id:'thighL',     file:'thigh-l.png',     fw:18, fh:34, w:0.20, h:0.40, top:'hipL',     bot:'kneeL',   color:0x246eb4, label:'Thigh_L'},
+  {id:'calfL',      file:'calf-l.png',      fw:18, fh:34, w:0.20, h:0.40, top:'kneeL',    bot:'ankleL',  color:0xa82c50, label:'Calf_L'},
+  {id:'footL',      file:'foot-l.png',      fw:20, fh:14, w:0.24, h:0.17, top:'ankleL',   bot:'toeL',    color:0x2ea03c, label:'Foot_L', foot:true},
+  {id:'thighR',     file:'thigh-r.png',     fw:18, fh:34, w:0.20, h:0.40, top:'hipR',     bot:'kneeR',   color:0x1ca882, label:'Thigh_R'},
+  {id:'calfR',      file:'calf-r.png',      fw:18, fh:34, w:0.20, h:0.40, top:'kneeR',    bot:'ankleR',  color:0x962cbf, label:'Calf_R'},
+  {id:'footR',      file:'foot-r.png',      fw:20, fh:14, w:0.24, h:0.17, top:'ankleR',   bot:'toeR',    color:0x8aa832, label:'Foot_R', foot:true},
+  {id:'sword',      file:'prop-sword.png',  fw:24, fh:44, w:0.27, h:0.50, top:'wristR',   bot:'handEndR',color:0xf0b428, label:'Prop · Sword', prop:true, ext:0.16}
+];
+/* joint local positions (relative to parent), character faces +Z */
+var JOINTS = {
+  pelvis:   {p:null,       pos:[0,1.02,0]},
+  torso:    {p:'pelvis',   pos:[0,0.08,0]},
+  neck:     {p:'torso',    pos:[0,0.42,0]},
+  headEnd:  {p:'neck',     pos:[0,0.34,0]},
+  shoulderL:{p:'torso',    pos:[0.23,0.36,0]},
+  elbowL:   {p:'shoulderL',pos:[0.07,-0.30,0]},
+  wristL:   {p:'elbowL',   pos:[0.02,-0.28,0]},
+  handEndL: {p:'wristL',   pos:[0,-0.16,0]},
+  shoulderR:{p:'torso',    pos:[-0.23,0.36,0]},
+  elbowR:   {p:'shoulderR',pos:[-0.07,-0.30,0]},
+  wristR:   {p:'elbowR',   pos:[-0.02,-0.28,0]},
+  handEndR: {p:'wristR',   pos:[0,-0.16,0]},
+  hipL:     {p:'pelvis',   pos:[0.11,-0.04,0]},
+  kneeL:    {p:'hipL',     pos:[0.01,-0.43,0]},
+  ankleL:   {p:'kneeL',    pos:[0,-0.43,0]},
+  toeL:     {p:'ankleL',   pos:[0,-0.10,0.20]},
+  hipR:     {p:'pelvis',   pos:[-0.11,-0.04,0]},
+  kneeR:    {p:'hipR',     pos:[-0.01,-0.43,0]},
+  ankleR:   {p:'kneeR',    pos:[0,-0.43,0]},
+  toeR:     {p:'ankleR',   pos:[0,-0.10,0.20]}
+};
+var BONE_NAMES = {pelvis:'Pelvis',torso:'Torso',neck:'Head',shoulderL:'Arm_L',elbowL:'Forearm_L',wristL:'Hand_L',
+  shoulderR:'Arm_R',elbowR:'Forearm_R',wristR:'Hand_R',hipL:'Thigh_L',kneeL:'Calf_L',ankleL:'Foot_L',
+  hipR:'Thigh_R',kneeR:'Calf_R',ankleR:'Foot_R'};
+var SEGMENTS = [['pelvis','torso'],['torso','neck'],['neck','headEnd'],
+  ['torso','shoulderL'],['shoulderL','elbowL'],['elbowL','wristL'],['wristL','handEndL'],
+  ['torso','shoulderR'],['shoulderR','elbowR'],['elbowR','wristR'],['wristR','handEndR'],
+  ['pelvis','hipL'],['hipL','kneeL'],['kneeL','ankleL'],['pelvis','hipR'],['hipR','kneeR'],['kneeR','ankleR']];
+
+var state = {cards:true, shadows:true, mesh:false, props:true, bones:false, boneNames:false,
+  boneAxes:false, cardAxes:false, cardOutlines:false, partColors:false, xray:false,
+  pose:'idle', mode:'spin', playing:true, charYaw:0, dir:0};
+
+/* ============================== scene ============================== */
+var wrap = document.getElementById('stage');
+var renderer = new THREE.WebGLRenderer({antialias:true});
+renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+wrap.appendChild(renderer.domElement);
+
+var scene = new THREE.Scene();
+function setSceneBg(){
+  var dark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+  scene.background = new THREE.Color(dark ? 0x1b1d21 : 0xe9e6df);
+  scene.fog = null;
+}
+setSceneBg();
+if(window.matchMedia) window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', setSceneBg);
+
+var camera = new THREE.PerspectiveCamera(40, 1, 0.1, 100);
+var camAz = 0.5, camEl = 0.32, camR = 5.4, camTarget = new THREE.Vector3(0,1.0,0);
+function placeCamera(){
+  camera.position.set(
+    camTarget.x + camR*Math.sin(camAz)*Math.cos(camEl),
+    camTarget.y + camR*Math.sin(camEl),
+    camTarget.z + camR*Math.cos(camAz)*Math.cos(camEl));
+  camera.lookAt(camTarget);
+}
+var hemi = new THREE.HemisphereLight(0xffffff, 0x8a8578, 0.95); scene.add(hemi);
+var sun = new THREE.DirectionalLight(0xffffff, 0.85);
+sun.position.set(3.2,5.5,2.4); sun.castShadow = true;
+sun.shadow.mapSize.set(1024,1024);
+sun.shadow.camera.left=-3; sun.shadow.camera.right=3; sun.shadow.camera.top=4; sun.shadow.camera.bottom=-2;
+scene.add(sun);
+var grid = new THREE.GridHelper(14, 28, 0xb9b4a8, 0xcac6ba); grid.position.y = -0.001; scene.add(grid);
+var disc = new THREE.Mesh(new THREE.CylinderGeometry(1.55,1.65,0.09,48),
+  new THREE.MeshStandardMaterial({color:0xf4f1ea, roughness:0.95}));
+disc.position.y = -0.045; disc.receiveShadow = true; scene.add(disc);
+var floor = new THREE.Mesh(new THREE.PlaneGeometry(14,14),
+  new THREE.ShadowMaterial({opacity:0.22}));
+floor.rotation.x = -Math.PI/2; floor.position.y = 0.002; floor.receiveShadow = true; scene.add(floor);
+
+/* ============================== rig ============================== */
+var charGroup = new THREE.Group(); scene.add(charGroup);
+var joints = {};
+Object.keys(JOINTS).forEach(function(name){
+  var o = new THREE.Object3D(); o.name = name;
+  o.position.fromArray(JOINTS[name].pos); joints[name] = o;
+});
+Object.keys(JOINTS).forEach(function(name){
+  var parent = JOINTS[name].p ? joints[JOINTS[name].p] : charGroup;
+  parent.add(joints[name]);
+});
+/* proxy mesh (orange) + bone lines, children of each segment's top joint */
+var proxyMat = new THREE.MeshStandardMaterial({color:0xf07d1a, roughness:0.55});
+var proxyMeshes = [], boneLines = [], jointDots = [], nameSprites = [], boneAxes = [];
+function localDir(a,b){ return new THREE.Vector3().fromArray(JOINTS[b].pos); } // b is child of a (direct)
+SEGMENTS.forEach(function(seg){
+  var a = seg[0], b = seg[1];
+  if(JOINTS[b].p !== a) return;
+  var d = localDir(a,b), len = d.length();
+  var geo = new THREE.CylinderGeometry(0.055,0.048,len*0.96,10);
+  var m = new THREE.Mesh(geo, proxyMat);
+  m.position.copy(d.clone().multiplyScalar(0.5));
+  m.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0), d.clone().normalize());
+  m.castShadow = true; joints[a].add(m); proxyMeshes.push(m);
+  var cap = new THREE.Mesh(new THREE.SphereGeometry(0.058,10,8), proxyMat);
+  cap.position.copy(d); cap.castShadow = true; joints[a].add(cap); proxyMeshes.push(cap);
+  var lg = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(0,0,0), d]);
+  var line = new THREE.Line(lg, new THREE.LineBasicMaterial({color:0xffffff}));
+  joints[a].add(line); boneLines.push(line);
+});
+Object.keys(BONE_NAMES).forEach(function(name){
+  var dot = new THREE.Mesh(new THREE.SphereGeometry(0.02,8,8),
+    new THREE.MeshBasicMaterial({color:0x22242a}));
+  joints[name].add(dot); jointDots.push(dot);
+  var c = document.createElement('canvas'); c.width = 256; c.height = 56;
+  var g = c.getContext('2d');
+  g.font = 'bold 30px ui-monospace, monospace'; g.textAlign='center'; g.textBaseline='middle';
+  g.shadowColor='rgba(255,255,255,0.9)'; g.shadowBlur=6;
+  g.fillStyle = '#22242a'; g.fillText(BONE_NAMES[name],128,28);
+  var tex = new THREE.CanvasTexture(c);
+  var spr = new THREE.Sprite(new THREE.SpriteMaterial({map:tex, transparent:true, depthTest:false}));
+  spr.scale.set(0.62,0.136,1); spr.position.set(0.16,0.05,0); spr.renderOrder = 30;
+  joints[name].add(spr); nameSprites.push(spr);
+  var ax = new THREE.AxesHelper(0.22); joints[name].add(ax); boneAxes.push(ax);
+});
+/* head proxy blob */
+var headProxy = new THREE.Mesh(new THREE.SphereGeometry(0.21,18,14), proxyMat);
+headProxy.position.set(0,0.17,0); headProxy.scale.set(0.92,1.1,0.95); headProxy.castShadow = true;
+joints.neck.add(headProxy); proxyMeshes.push(headProxy);
+
+/* ============================== cards ============================== */
+var loader = new THREE.TextureLoader();
+var cards = [];
+CARD_DEFS.forEach(function(def){
+  var tex = loader.load('assets/cards/' + def.file);
+  tex.magFilter = THREE.NearestFilter; tex.minFilter = THREE.NearestFilter;
+  tex.wrapS = THREE.RepeatWrapping; tex.repeat.set(1/16,1);
+  var mat = new THREE.MeshBasicMaterial({map:tex, transparent:true, alphaTest:0.08, side:THREE.DoubleSide});
+  var mesh = new THREE.Mesh(new THREE.PlaneGeometry(def.w, def.h), mat);
+  mesh.renderOrder = 10; scene.add(mesh);
+  var outline = new THREE.LineSegments(new THREE.EdgesGeometry(mesh.geometry),
+    new THREE.LineBasicMaterial({color:0x22242a}));
+  outline.visible = false; mesh.add(outline);
+  var axes = new THREE.AxesHelper(Math.max(def.w,def.h)*0.7);
+  axes.visible = false; mesh.add(axes);
+  cards.push({def:def, tex:tex, mesh:mesh, mat:mat, outline:outline, axes:axes,
+    flatMat:new THREE.MeshBasicMaterial({color:def.color, side:THREE.DoubleSide, transparent:true})});
+});
+
+/* ============================== UI: toggles ============================== */
+var TOGGLES = [
+  {key:'cards', label:'Cards', hint:'pixel planes'},
+  {key:'shadows', label:'Shadows', hint:'from proxy mesh'},
+  {key:'mesh', label:'Mesh', hint:'orange proxy'},
+  {key:'props', label:'Props', hint:'sword card'},
+  {key:'bones', label:'Bones', hint:'lines + joints'},
+  {key:'boneNames', label:'Bone names', hint:'at each joint'},
+  {key:'boneAxes', label:'Bone axes', hint:''},
+  {key:'cardAxes', label:'Card axes', hint:''},
+  {key:'cardOutlines', label:'Card outlines', hint:''},
+  {key:'partColors', label:'Part colors', hint:'flat debug fill'},
+  {key:'xray', label:'X-Ray', hint:'see-through cards', xray:true}
+];
+var togglesEl = document.getElementById('toggles');
+var toggleBtns = {};
+TOGGLES.forEach(function(t){
+  var b = document.createElement('button');
+  b.className = 'tgl mono' + (t.xray ? ' xray' : '');
+  b.setAttribute('aria-pressed', state[t.key] ? 'true' : 'false');
+  b.innerHTML = '<span class="box"></span><span>' + t.label + '</span>' +
+    (t.hint ? '<span class="hint">' + t.hint + '</span>' : '');
+  b.addEventListener('click', function(){
+    setToggle(t.key, !state[t.key]);
+    if(t.key === 'xray' && state.xray){
+      if(!state.mesh) setToggle('mesh', true);
+      if(!state.bones) setToggle('bones', true);
+    }
+  });
+  togglesEl.appendChild(b); toggleBtns[t.key] = b;
+});
+function setToggle(key, val){
+  state[key] = val;
+  toggleBtns[key].setAttribute('aria-pressed', val ? 'true' : 'false');
+  applyLayers(); updateSummary();
+}
+function updateSummary(){
+  var parts = [];
+  if(state.cards) parts.push(state.partColors ? 'Colors' : 'Cards');
+  if(state.shadows) parts.push('Shadows');
+  if(state.mesh) parts.push('Mesh');
+  if(state.bones) parts.push('Bones');
+  if(state.boneNames) parts.push('Names');
+  if(state.xray) parts.push('X-Ray');
+  document.getElementById('showSummary').textContent = parts.length ? parts.join(' + ') : 'Nothing shown';
+}
+function applyLayers(){
+  sun.castShadow = state.shadows;
+  floor.visible = state.shadows;
+  proxyMeshes.forEach(function(m){
+    m.visible = state.mesh || state.shadows;           // hidden mesh still casts the shadow
+    m.material = proxyMat;
+  });
+  proxyMat.colorWrite = state.mesh;
+  proxyMat.depthWrite = state.mesh;
+  proxyMat.transparent = !state.mesh;
+  proxyMat.opacity = state.mesh ? 1 : 0;
+  boneLines.forEach(function(l){ l.visible = state.bones; });
+  jointDots.forEach(function(d){ d.visible = state.bones; });
+  nameSprites.forEach(function(s){ s.visible = state.boneNames; });
+  boneAxes.forEach(function(a){ a.visible = state.boneAxes; });
+  cards.forEach(function(c){
+    var isProp = !!c.def.prop;
+    c.mesh.visible = state.cards && (!isProp || state.props);
+    c.mesh.material = state.partColors ? c.flatMat : c.mat;
+    var op = state.xray ? 0.34 : 1;
+    c.mat.opacity = op; c.mat.transparent = true;
+    c.mat.depthWrite = !state.xray;
+    c.mat.alphaTest = state.xray ? 0.0 : 0.08;
+    c.flatMat.opacity = op; c.flatMat.depthWrite = !state.xray;
+    c.mesh.renderOrder = state.xray ? 20 : 10;
+    c.outline.visible = state.cardOutlines;
+    c.axes.visible = state.cardAxes;
+  });
+  document.getElementById('xrayNote').className = 'xray-note' + (state.xray ? ' on' : '');
+}
+
+/* ============================== UI: transport ============================== */
+var modeBtns = {spin:document.getElementById('modeSpin'), step:document.getElementById('modeStep'), hold:document.getElementById('modeHold')};
+Object.keys(modeBtns).forEach(function(m){
+  modeBtns[m].addEventListener('click', function(){
+    state.mode = m;
+    Object.keys(modeBtns).forEach(function(k){ modeBtns[k].setAttribute('aria-pressed', k===m?'true':'false'); });
+  });
+});
+function stepDir(delta){
+  state.mode = 'step';
+  Object.keys(modeBtns).forEach(function(k){ modeBtns[k].setAttribute('aria-pressed', k==='step'?'true':'false'); });
+  var target = ((state.dir + delta) % 16 + 16) % 16;
+  // rotate character so the *relative* direction becomes target, camera fixed:
+  state.charYaw = normDeg(camAzDeg() - target*22.5);
+  syncYawUI();
+}
+document.getElementById('dirNext').addEventListener('click', function(){ stepDir(1); });
+document.getElementById('dirPrev').addEventListener('click', function(){ stepDir(-1); });
+var yawSlider = document.getElementById('yawSlider');
+yawSlider.addEventListener('input', function(){ state.charYaw = parseFloat(yawSlider.value); syncYawUI(false); });
+function syncYawUI(fromCode){
+  if(fromCode !== false) yawSlider.value = Math.round(normDeg(state.charYaw));
+  document.getElementById('yawVal').textContent = Math.round(normDeg(state.charYaw)) + '°';
+}
+document.querySelectorAll('#poseRow button').forEach(function(b){
+  b.addEventListener('click', function(){
+    state.pose = b.getAttribute('data-pose');
+    document.querySelectorAll('#poseRow button').forEach(function(x){
+      x.setAttribute('aria-pressed', x===b ? 'true':'false'); });
+  });
+});
+var playBtn = document.getElementById('playPause');
+playBtn.addEventListener('click', function(){
+  state.playing = !state.playing;
+  playBtn.setAttribute('aria-pressed', state.playing ? 'true':'false');
+  playBtn.textContent = state.playing ? '❚❚ Pause motion' : '▶ Play motion';
+});
+document.getElementById('camReset').addEventListener('click', function(){ camAz=0.5; camEl=0.32; camR=5.4; });
+
+/* card file grid */
+var gridEl = document.getElementById('cardGrid');
+CARD_DEFS.forEach(function(def){
+  var d = document.createElement('div'); d.className='cardfile';
+  d.innerHTML = '<div class="fname mono">assets/cards/' + def.file + '</div>' +
+    '<div class="fmeta">' + def.label + ' · 16 frames × ' + def.fw + '×' + def.fh + ' px · dir 0 (front) at left, dir 8 (back) in the middle</div>' +
+    '<div class="sheetbox"><img src="assets/cards/' + def.file + '" alt="Sprite sheet for ' + def.label + ': 16 direction frames in a row"></div>' +
+    '<a class="dl" href="assets/cards/' + def.file + '" download="' + def.file + '">Download ' + def.file + '</a>';
+  gridEl.appendChild(d);
+});
+
+/* ============================== orbit input ============================== */
+var dragging=false, px=0, py=0;
+var el = renderer.domElement;
+el.addEventListener('pointerdown', function(e){ dragging=true; px=e.clientX; py=e.clientY; el.setPointerCapture(e.pointerId); });
+el.addEventListener('pointermove', function(e){
+  if(!dragging) return;
+  camAz -= (e.clientX-px)*0.008; camEl += (e.clientY-py)*0.006;
+  camEl = Math.max(-0.15, Math.min(1.25, camEl)); px=e.clientX; py=e.clientY;
+});
+el.addEventListener('pointerup', function(){ dragging=false; });
+el.addEventListener('wheel', function(e){ e.preventDefault(); camR = Math.max(2.6, Math.min(9, camR + e.deltaY*0.005)); }, {passive:false});
+
+/* ============================== posing ============================== */
+function resetPose(){
+  Object.keys(joints).forEach(function(n){ joints[n].rotation.set(0,0,0); });
+  joints.pelvis.position.set(0,1.02,0);
+}
+function applyPose(t){
+  resetPose();
+  var s = Math.sin, T = t;
+  if(state.pose==='idle'){
+    joints.pelvis.position.y = 1.02 + s(T*1.6)*0.012;
+    joints.shoulderL.rotation.z =  0.07 + s(T*1.6)*0.03;
+    joints.shoulderR.rotation.z = -0.07 - s(T*1.6)*0.03;
+    joints.elbowL.rotation.x = -0.12; joints.elbowR.rotation.x = -0.12;
+    joints.neck.rotation.y = s(T*0.5)*0.14;
+  } else if(state.pose==='armsup'){
+    joints.shoulderL.rotation.z =  2.85 + s(T*1.6)*0.05;
+    joints.shoulderR.rotation.z = -2.85 - s(T*1.6)*0.05;
+    joints.elbowL.rotation.z =  0.25; joints.elbowR.rotation.z = -0.25;
+    joints.pelvis.position.y = 1.05 + Math.abs(s(T*2.2))*0.03;
+    joints.hipL.rotation.x = -0.15; joints.hipR.rotation.x = 0.1;
+    joints.kneeL.rotation.x = 0.2; joints.kneeR.rotation.x = 0.08;
+  } else if(state.pose==='walk'){
+    var w = T*5.2;
+    joints.hipL.rotation.x = s(w)*0.55; joints.hipR.rotation.x = s(w+Math.PI)*0.55;
+    joints.kneeL.rotation.x = Math.max(0, -s(w))*0.8 + 0.06;
+    joints.kneeR.rotation.x = Math.max(0, -s(w+Math.PI))*0.8 + 0.06;
+    joints.shoulderL.rotation.x = s(w+Math.PI)*0.5; joints.shoulderR.rotation.x = s(w)*0.5;
+    joints.elbowL.rotation.x = -0.35; joints.elbowR.rotation.x = -0.35;
+    joints.pelvis.position.y = 1.0 + Math.abs(s(w))*0.03;
+    joints.torso.rotation.y = s(w)*0.08;
+  } else if(state.pose==='wave'){
+    joints.shoulderR.rotation.z = -2.7;
+    joints.elbowR.rotation.z = -0.35 + s(T*6)*0.45;
+    joints.shoulderL.rotation.z = 0.08;
+    joints.elbowL.rotation.x = -0.1;
+    joints.neck.rotation.z = s(T*1.6)*0.04;
+    joints.pelvis.position.y = 1.02 + s(T*1.6)*0.01;
+  }
+}
+
+/* ============================== per-frame ============================== */
+function normDeg(d){ return ((d % 360) + 360) % 360; }
+function camAzDeg(){ return normDeg(THREE.MathUtils.radToDeg(camAz)); }
+var DIR_LABELS = ['FRONT','FRONT 3/4','FRONT 3/4','FRONT 3/4','SIDE','BACK 3/4','BACK 3/4','BACK 3/4',
+  'BACK','BACK 3/4','BACK 3/4','BACK 3/4','SIDE','FRONT 3/4','FRONT 3/4','FRONT 3/4'];
+var _top = new THREE.Vector3(), _bot = new THREE.Vector3(), _mid = new THREE.Vector3(),
+    _z = new THREE.Vector3(), _y = new THREE.Vector3(), _x = new THREE.Vector3(), _m = new THREE.Matrix4();
+var clock = new THREE.Clock(), elapsed = 0;
+function animate(){
+  requestAnimationFrame(animate);
+  var dt = Math.min(clock.getDelta(), 0.05);
+  if(state.playing) elapsed += dt;
+  if(state.mode==='spin' && !dragging) camAz += dt*0.45;
+  charGroup.rotation.y = THREE.MathUtils.degToRad(state.charYaw);
+  applyPose(elapsed);
+  charGroup.updateMatrixWorld(true);
+  placeCamera();
+  /* direction: camera azimuth relative to character facing */
+  var rel = normDeg(camAzDeg() - normDeg(state.charYaw));
+  var dir = Math.round(rel/22.5) % 16;
+  state.dir = dir;
+  document.getElementById('dirNum').textContent = dir;
+  document.getElementById('dirDeg').textContent = Math.round(rel) + '°';
+  document.getElementById('stageDirNum').textContent = dir;
+  document.getElementById('stageDirLbl').textContent = DIR_LABELS[dir];
+  /* cards */
+  cards.forEach(function(c){
+    c.tex.offset.x = dir/16;
+    joints[c.def.top].getWorldPosition(_top);
+    joints[c.def.bot].getWorldPosition(_bot);
+    _mid.addVectors(_top,_bot).multiplyScalar(0.5);
+    if(c.def.cy) _mid.y += c.def.cy;
+    if(c.def.ext){ _z.subVectors(_bot,_top).normalize(); _mid.addScaledVector(_z, c.def.ext); }
+    _z.subVectors(camera.position,_mid); _z.y = 0;
+    if(_z.lengthSq() < 1e-6) _z.set(0,0,1); _z.normalize();
+    _y.subVectors(_top,_bot);
+    if(_y.lengthSq() < 1e-6) _y.set(0,1,0);
+    _y.addScaledVector(_z, -_y.dot(_z));
+    if(_y.lengthSq() < 1e-6) _y.set(0,1,0);
+    _y.normalize();
+    if(c.def.foot){
+      /* Feet: the ankle->toe span only positions the card (low, forward of
+         the ankle, toe at ground level). The card itself stays an upright
+         billboard, so the per-direction shoe art — front shoe at dir 0,
+         profile toe-forward at dirs 4/12, heel at dir 8 — reads along the
+         character's facing axis instead of standing up as a vertical tab. */
+      _y.set(0,1,0);
+      _y.addScaledVector(_z, -_y.dot(_z));
+      if(_y.lengthSq() < 1e-6) _y.set(0,1,0);
+      _y.normalize();
+    }
+    _x.crossVectors(_y,_z);
+    _m.makeBasis(_x,_y,_z);
+    c.mesh.quaternion.setFromRotationMatrix(_m);
+    c.mesh.position.copy(_mid);
+  });
+  renderer.render(scene, camera);
+}
+function resize(){
+  var w = wrap.clientWidth, h = wrap.clientHeight;
+  if(!w || !h) return;
+  renderer.setSize(w,h); camera.aspect = w/h; camera.updateProjectionMatrix();
+}
+window.addEventListener('resize', resize);
+applyLayers(); updateSummary(); syncYawUI(); resize(); animate();
+setTimeout(resize, 60);
+})();
+</script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+<script>
+(function(){
+"use strict";
+var CARD_FILES = ['head.png','torso.png','pelvis.png','upper-arm-l.png','upper-arm-r.png',
+  'forearm-l.png','forearm-r.png','hand-l.png','hand-r.png','thigh-l.png','thigh-r.png',
+  'calf-l.png','calf-r.png','foot-l.png','foot-r.png','prop-sword.png'];
+var btn = document.getElementById('zipBtn');
+var status = document.getElementById('zipStatus');
+var DEFAULT_STATUS = status.textContent;
+function setStatus(msg, isErr){
+  status.textContent = msg;
+  status.className = isErr ? 'err' : '';
+}
+function fetchBytes(path){
+  return fetch(path).then(function(r){
+    if(!r.ok) throw new Error(path + ' (HTTP ' + r.status + ')');
+    return r.arrayBuffer();
+  });
+}
+function getIndexHtml(){
+  // Prefer the page's own served source so the zip holds the exact file,
+  // not a snapshot of the live, already-running DOM.
+  return fetch('index.html').then(function(r){
+    if(!r.ok) throw new Error('index.html (HTTP ' + r.status + ')');
+    return r.text();
+  }).then(function(t){
+    if(t.indexOf('<html') === -1) throw new Error('index.html did not look like HTML');
+    return t;
+  }).catch(function(){
+    return '<!doctype html>\n' + document.documentElement.outerHTML;
+  });
+}
+btn.addEventListener('click', function(){
+  if(typeof JSZip === 'undefined'){
+    setStatus('Could not load the zip library — check your connection and try again.', true);
+    return;
+  }
+  btn.disabled = true;
+  var total = 2 + CARD_FILES.length + 1; // index.html + three.min.js + 16 PNGs + README.txt
+  var done = 0;
+  function tick(label){
+    done++;
+    setStatus('Packing… ' + done + ' / ' + total + ' — ' + label, false);
+  }
+  var zip = new JSZip();
+  var chain = getIndexHtml().then(function(html){
+    zip.file('index.html', html); tick('index.html');
+    return fetchBytes('assets/three.min.js');
+  }).then(function(buf){
+    zip.file('assets/three.min.js', buf); tick('assets/three.min.js');
+    var p = Promise.resolve();
+    CARD_FILES.forEach(function(f){
+      p = p.then(function(){ return fetchBytes('assets/cards/' + f); }).then(function(buf){
+        zip.file('assets/cards/' + f, buf); tick('assets/cards/' + f);
+      });
+    });
+    return p;
+  }).then(function(){
+    return fetchBytes('assets/cards/README.txt');
+  }).then(function(buf){
+    zip.file('assets/cards/README.txt', buf); tick('assets/cards/README.txt');
+    setStatus('Compressing…', false);
+    return zip.generateAsync({type:'blob', compression:'DEFLATE'}, function(meta){
+      setStatus('Compressing… ' + Math.round(meta.percent) + '%', false);
+    });
+  }).then(function(blob){
+    var url = URL.createObjectURL(blob);
+    var a = document.createElement('a');
+    a.href = url;
+    a.download = 'rotatable-2-5d-character-example.zip';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 4000);
+    setStatus('Done — rotatable-2-5d-character-example.zip saved (' + total + ' files). Unzip and open index.html.', false);
+  }).catch(function(err){
+    setStatus('Zip failed: could not fetch ' + (err && err.message ? err.message : 'a file') + '. No partial file was saved — reload the page and try again.', true);
+  }).then(function(){
+    btn.disabled = false;
+  });
+  return chain;
+});
+})();
+</script>
+</body>
+</html>
